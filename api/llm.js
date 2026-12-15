@@ -17,6 +17,20 @@ async function callGemini(model, key, body) {
   return { status: r.status, d };
 }
 
+// Normalise citation markers to [D] / [n] and drop markdown bold, so the page can render them
+function cleanText(t) {
+  return String(t || '').replace(/\*\*/g, '').replace(/\[([^\[\]]{1,80})\]/g, (m, inner) => {
+    const parts = inner.split(/[,،;]/).map(x => x.trim());
+    const out = [];
+    for (const x of parts) {
+      if (/^\d{1,3}$/.test(x)) out.push(x);
+      else if (/^(D|dashboard\b.*|لوحة.*|بيانات اللوحة.*)$/i.test(x)) out.push('D');
+      else return m;
+    }
+    return '[' + [...new Set(out)].join(', ') + ']';
+  });
+}
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
   const key = process.env.GEMINI_API_KEY;
@@ -50,7 +64,7 @@ module.exports = async (req, res) => {
       if (status === 429) { res.status(429).json({ error: 'The AI quota is used up for now. Try again later.' }); return; }
       if (status >= 400) { res.status(502).json({ error: (d.error && d.error.message) || ('Gemini error ' + status) }); return; }
       const text = ((d.candidates && d.candidates[0] && d.candidates[0].content && d.candidates[0].content.parts) || []).map(x => x.text || '').join('');
-      res.status(200).json({ text, model });
+      res.status(200).json({ text: cleanText(text), model });
       return;
     }
     res.status(502).json({ error: 'No Gemini model is available for this key' });
