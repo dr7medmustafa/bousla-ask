@@ -1,1 +1,1 @@
-{ "cleanUrls": true }
+{ "cleanUrls": true, "functions": { "api/llm.js": { "maxDuration": 300 } } }
