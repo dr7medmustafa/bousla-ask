@@ -35,12 +35,17 @@ module.exports = async (req, res) => {
   const generationConfig = { temperature: 0.3, maxOutputTokens: p.tier === 'complex' ? 12000 : 4000 };
   if (p.json) generationConfig.responseMimeType = 'application/json';
 
-  const primary = p.tier === 'quick' ? (process.env.GEMINI_MODEL_QUICK || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite') : (process.env.GEMINI_MODEL || 'gemini-3.7-flash');
+  // quick + default (chat, keywords, shorten/rephrase): fast model; complex (reports, regenerate): stronger model with low thinking
+  const fast = process.env.GEMINI_MODEL_FAST || 'gemini-3.5-flash-lite';
+  const strong = process.env.GEMINI_MODEL || 'gemini-3.7-flash';
+  const primary = p.tier === 'complex' ? strong : fast;
   const models = [primary, 'gemini-3.6-flash', 'gemini-2.5-flash'].filter((m, i, a) => a.indexOf(m) === i);
+  if (p.tier === 'complex') generationConfig.thinkingConfig = { thinkingLevel: 'low' };
 
   try {
     for (const model of models) {
-      const { status, d } = await callGemini(model, key, { contents, generationConfig });
+      let { status, d } = await callGemini(model, key, { contents, generationConfig });
+      if (status === 400 && generationConfig.thinkingConfig) { delete generationConfig.thinkingConfig; ({ status, d } = await callGemini(model, key, { contents, generationConfig })); }
       if (status === 404) continue; // model name not available: try the next one
       if (status === 429) { res.status(429).json({ error: 'The AI quota is used up for now. Try again later.' }); return; }
       if (status >= 400) { res.status(502).json({ error: (d.error && d.error.message) || ('Gemini error ' + status) }); return; }
